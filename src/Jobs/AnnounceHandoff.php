@@ -24,6 +24,7 @@ use Threadlive\Telegram\TelegramException;
 final class AnnounceHandoff implements ShouldQueue
 {
     use Dispatchable;
+    use InChannel;
     use InteractsWithQueue;
     use Queueable;
 
@@ -56,7 +57,7 @@ final class AnnounceHandoff implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [new RateLimited('threadlive-telegram')];
+        return [$this->inChannel(), new RateLimited('threadlive-telegram')];
     }
 
     public function handle(AssistantPosts $posts, AssistantService $assistant): void

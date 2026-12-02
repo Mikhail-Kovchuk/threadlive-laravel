@@ -26,6 +26,7 @@ use Threadlive\Translation\TranslationService;
 final class TranslateFaq implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable;
+    use InChannel;
     use InteractsWithQueue;
     use Queueable;
 
@@ -38,6 +39,20 @@ final class TranslateFaq implements ShouldBeUnique, ShouldQueue
         public readonly ?int $reportTo = null,
     ) {
         DeliverVisitorMessages::useConfiguredQueue($this);
+    }
+
+    /** One at a time per channel: each has its own FAQ. */
+    public function uniqueId(): string
+    {
+        return $this->channel;
+    }
+
+    /**
+     * @return list<object>
+     */
+    public function middleware(): array
+    {
+        return [$this->inChannel()];
     }
 
     public function handle(TranslationService $translation, TelegramClient $telegram): void

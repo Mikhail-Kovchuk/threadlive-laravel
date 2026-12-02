@@ -33,6 +33,7 @@ use Threadlive\Events\VisitorSignedIn;
 use Threadlive\Jobs\AnnounceSignIn;
 use Threadlive\Jobs\AnswerWithAssistant;
 use Threadlive\Jobs\DeliverVisitorMessages;
+use Threadlive\Support\Channels;
 use Threadlive\Support\WorkingHours;
 use Threadlive\Telegram\TelegramClient;
 
@@ -58,10 +59,8 @@ class ThreadliveServiceProvider extends ServiceProvider
         // published the config still gets working defaults.
         $this->mergeConfigFrom(__DIR__.'/../config/threadlive.php', 'threadlive');
 
-        $this->app->singleton(TelegramClient::class, fn (Application $app) => new TelegramClient(
-            $app->make(HttpFactory::class),
-            (string) config('threadlive.bot_token'),
-        ));
+        // The running channel's bot, read at each call.
+        $this->app->singleton(TelegramClient::class, fn (Application $app) => new TelegramClient($app->make(HttpFactory::class)));
 
         $this->app->bind(ChatHost::class, function (Application $app) {
             $class = config('threadlive.host');
@@ -122,8 +121,8 @@ class ThreadliveServiceProvider extends ServiceProvider
         });
 
         // Telegram allows about 20 messages a minute from a bot into one
-        // group; every send of the package goes through this.
-        RateLimiter::for('threadlive-telegram', fn () => Limit::perMinute(self::TELEGRAM_PER_MINUTE)->by('threadlive-telegram'));
+        // group; every send of the package goes through this, per channel.
+        RateLimiter::for('threadlive-telegram', fn () => Limit::perMinute(self::TELEGRAM_PER_MINUTE)->by(Channels::key('threadlive-telegram')));
 
         // A short delay, so a visitor's burst of messages leaves as one post.
         Event::listen(VisitorMessageReceived::class, function (VisitorMessageReceived $event) {
@@ -145,12 +144,15 @@ class ThreadliveServiceProvider extends ServiceProvider
             $schedule->command('threadlive:maintain')->everyFiveMinutes()->withoutOverlapping();
             $schedule->command('threadlive:prune')->daily()->withoutOverlapping();
 
-            $report = self::weeklyReport();
-            if ($report !== null) {
-                $schedule->command('threadlive:report')
-                    ->weeklyOn($report['day'], $report['at'])
-                    ->timezone($report['tz'])
-                    ->withoutOverlapping();
+            // Each channel's report on its own day, in its own group.
+            foreach (Channels::names() as $channel) {
+                $report = Channels::run($channel, fn () => self::weeklyReport());
+                if ($report !== null) {
+                    $schedule->command('threadlive:report', $channel === Channels::DEFAULT ? [] : ['--channel' => $channel])
+                        ->weeklyOn($report['day'], $report['at'])
+                        ->timezone($report['tz'])
+                        ->withoutOverlapping();
+                }
             }
         });
 

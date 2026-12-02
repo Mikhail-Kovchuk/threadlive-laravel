@@ -11,6 +11,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\RateLimited;
+use Threadlive\Support\Channels;
 use Threadlive\Telegram\Dashboard;
 use Threadlive\Telegram\TelegramException;
 
@@ -21,6 +22,7 @@ use Threadlive\Telegram\TelegramException;
 final class RefreshDashboard implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable;
+    use InChannel;
     use InteractsWithQueue;
     use Queueable;
 
@@ -47,7 +49,7 @@ final class RefreshDashboard implements ShouldBeUnique, ShouldQueue
 
     public function uniqueId(): string
     {
-        return 'dashboard';
+        return Channels::key('dashboard', $this->channel);
     }
 
     /**
@@ -55,7 +57,7 @@ final class RefreshDashboard implements ShouldBeUnique, ShouldQueue
      */
     public function middleware(): array
     {
-        return [new RateLimited('threadlive-telegram')];
+        return [$this->inChannel(), new RateLimited('threadlive-telegram')];
     }
 
     public function handle(Dashboard $dashboard): void

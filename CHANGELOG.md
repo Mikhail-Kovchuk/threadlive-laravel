@@ -4,6 +4,32 @@ All notable changes to `threadlive/threadlive-laravel`. The widget,
 `threadlive-react`, is released with the same version numbers; use the two
 at the same version.
 
+## 0.4.0 — 2026-12-02
+
+- **Channels: one backend, several websites' chats**, each writing to a
+  support group of its own (new `channels` block). The settings at the top
+  of the config are the channel `default`; a channel sets its own `chat_id`
+  and whatever else differs — `host` and `guard` (its users), `commands`,
+  `hours`, `topics`, `assistant`, `language`, `faq`, a `bot_token` of its
+  own (else the same bot, made an admin in that group too) — and takes the
+  rest from there; blocks merge key by key, lists replace. Not per channel:
+  `route_prefix`, `middleware`, `webhook_secret`, `queue`. The widget names
+  its channel (`<Threadlive channel="partners" />` → `X-Threadlive-Channel`;
+  an unknown one is a 404); an update finds its channel by the group it
+  came from, a queued job by its conversation. Each group keeps its own
+  FAQ, ⚙️ Settings, dashboard, keyboard and daily assistant limit
+  (`storage/app/threadlive/channels/{name}/`); the default channel's stay
+  where they were. `threadlive:setup`, `status`, `test`, `maintain` and
+  `prune` go through every channel, or one with `--channel=name`;
+  `report`, `faq` and `assistant` take `--channel` (default: the default
+  one), and the schedule posts each channel's weekly report in its group.
+  `threadlive:listen` polls every bot. Nothing changes for an app with no
+  channels.
+- **New migration** `add_channel_to_threadlive_tables`: a `channel` column
+  (existing conversations: `default`), and the topic number and the guest
+  token unique per channel. `php artisan threadlive:install` publishes it;
+  then `php artisan migrate`.
+
 ## 0.3.0 — 2026-11-27
 
 - **Buttons under the message field** in each conversation's topic

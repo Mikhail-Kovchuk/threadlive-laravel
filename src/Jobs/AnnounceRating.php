@@ -27,6 +27,7 @@ use Threadlive\Translation\TranslationService;
 final class AnnounceRating implements ShouldQueue
 {
     use Dispatchable;
+    use InChannel;
     use InteractsWithQueue;
     use Queueable;
 
@@ -60,7 +61,7 @@ final class AnnounceRating implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [new RateLimited('threadlive-telegram')];
+        return [$this->inChannel(), new RateLimited('threadlive-telegram')];
     }
 
     public function handle(TelegramClient $telegram, TranslationService $translation): void

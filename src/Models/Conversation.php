@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace Threadlive\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Threadlive\Enums\ConversationStatus;
 use Threadlive\Enums\Direction;
 use Threadlive\Enums\TopicState;
+use Threadlive\Support\Channels;
 
 /**
  * One visitor's conversation. Only `public_id` ever leaves the server.
  *
  * @property int $id
+ * @property string $channel the website's chat it came from (Support\Channels)
  * @property string $public_id
  * @property ConversationStatus $status
  * @property string|null $user_ref
@@ -67,6 +70,25 @@ class Conversation extends Model
     public const AI = 'ai';
 
     public const HUMAN = 'human';
+
+    protected static function booted(): void
+    {
+        // Started in the channel running now: the widget's, or the group's.
+        static::creating(function (self $conversation) {
+            $conversation->channel ??= Channels::current();
+        });
+    }
+
+    /**
+     * The running channel's conversations: a topic number, a guest token or
+     * a user means one conversation only within its channel.
+     *
+     * @return Builder<static>
+     */
+    public static function here(): Builder
+    {
+        return static::query()->where('channel', Channels::current());
+    }
 
     public function withAssistant(): bool
     {

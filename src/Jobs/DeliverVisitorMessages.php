@@ -20,6 +20,7 @@ use Threadlive\Enums\Direction;
 use Threadlive\Enums\TopicState;
 use Threadlive\Models\Conversation;
 use Threadlive\Models\Message;
+use Threadlive\Support\Channels;
 use Threadlive\Telegram\Keyboards;
 use Threadlive\Telegram\TelegramClient;
 use Threadlive\Telegram\TelegramException;
@@ -39,6 +40,7 @@ use Throwable;
 final class DeliverVisitorMessages implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
     use Dispatchable;
+    use InChannel;
     use InteractsWithQueue;
     use Queueable;
 
@@ -99,6 +101,7 @@ final class DeliverVisitorMessages implements ShouldBeUniqueUntilProcessing, Sho
     public function middleware(): array
     {
         return [
+            $this->inChannel(),
             (new WithoutOverlapping('threadlive:'.$this->conversationId))->releaseAfter(5)->expireAfter(180),
             new RateLimited('threadlive-telegram'),
         ];
@@ -221,6 +224,11 @@ final class DeliverVisitorMessages implements ShouldBeUniqueUntilProcessing, Sho
     /** The queue connection and name from config('threadlive.queue'). */
     public static function useConfiguredQueue(ShouldQueue $job): void
     {
+        // The channel it is dispatched in, where it will run (InChannel).
+        if (property_exists($job, 'channel')) {
+            $job->channel = Channels::current();
+        }
+
         $queue = config('threadlive.queue');
         $queue = is_array($queue) ? $queue : [];
 

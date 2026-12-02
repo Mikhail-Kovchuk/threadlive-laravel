@@ -15,13 +15,21 @@ use Threadlive\Telegram\TelegramException;
  */
 final class ReportCommand extends Command
 {
+    use PerChannel;
+
     protected $signature = 'threadlive:report
         {--days=7 : The days it covers, up to now}
-        {--print : Print it here instead of posting it in General}';
+        {--print : Print it here instead of posting it in General}
+        {--channel= : The channel (config threadlive.channels); without it the default one}';
 
     protected $description = 'Post the report (conversations, assistant, reply times, ratings) in the support group';
 
     public function handle(Report $report, TelegramClient $telegram): int
+    {
+        return $this->perChannel(fn () => $this->report($report, $telegram), all: false);
+    }
+
+    private function report(Report $report, TelegramClient $telegram): int
     {
         $days = max(1, (int) $this->option('days'));
         $html = $report->html(now()->subDays($days), now());

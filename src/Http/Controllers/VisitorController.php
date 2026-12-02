@@ -27,6 +27,7 @@ use Threadlive\Jobs\AnswerWithAssistant;
 use Threadlive\Models\Conversation;
 use Threadlive\Models\Message;
 use Threadlive\Support\Attachments;
+use Threadlive\Support\Channels;
 use Threadlive\Support\ChatLanguage;
 use Threadlive\Support\ConversationActions;
 use Threadlive\Support\Faq;
@@ -223,7 +224,7 @@ final class VisitorController
                 // A signed-in user's first messages, sent side by side (two
                 // tabs), must start one conversation: in turn, each asking
                 // again whether there is one now.
-                [$conversation, $card, $message, $token, $started] = Cache::lock('threadlive:start-user:'.$visitor->user->id, 10)
+                [$conversation, $card, $message, $token, $started] = Cache::lock(Channels::key('threadlive:start-user:'.$visitor->user->id), 10)
                     ->block(5, fn () => $record($visitor = Visitor::resolve($request, $this->host)));
             } else {
                 [$conversation, $card, $message, $token, $started] = $record($visitor);

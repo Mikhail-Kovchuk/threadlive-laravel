@@ -19,11 +19,19 @@ use Threadlive\Telegram\TelegramException;
  */
 final class PruneCommand extends Command
 {
-    protected $signature = 'threadlive:prune';
+    use PerChannel;
+
+    protected $signature = 'threadlive:prune
+        {--channel= : One channel only (config threadlive.channels); without it every channel}';
 
     protected $description = 'Delete conversations older than threadlive.retention_days, with their files and topics';
 
     public function handle(TelegramClient $telegram): int
+    {
+        return $this->perChannel(fn () => $this->prune($telegram));
+    }
+
+    private function prune(TelegramClient $telegram): int
     {
         $days = (int) config('threadlive.retention_days', 90);
 
@@ -36,7 +44,7 @@ final class PruneCommand extends Command
         $cutoff = now()->subDays($days);
         $deleted = 0;
 
-        Conversation::query()
+        Conversation::here()
             ->where(fn ($q) => $q
                 ->where('last_activity_at', '<', $cutoff)
                 ->orWhere(fn ($q) => $q->whereNull('last_activity_at')->where('created_at', '<', $cutoff)))

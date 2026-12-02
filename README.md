@@ -180,6 +180,34 @@ and keeps your values.
   e-mail they left, through your app's mailer. Reword it with
   `php artisan vendor:publish --tag=threadlive-views`.
 
+### Several websites on one backend
+
+Each website's chat can write to a support group of its own, with its own
+users, commands, hours, FAQ and assistant: add a channel to `channels` in
+`config/threadlive.php` and name it in that site's widget.
+
+```php
+'channels' => [
+    'partners' => [
+        'chat_id' => env('THREADLIVE_PARTNERS_GROUP_ID'),
+        'host' => App\Threadlive\PartnersChatHost::class,
+        'guard' => 'partners',
+        'commands' => [App\Threadlive\Commands\PayoutCommand::class],
+        'assistant' => ['about' => 'This chat is for our partners.'],
+    ],
+],
+```
+
+```tsx
+<Threadlive apiUrl={`${API_URL}/threadlive`} channel="partners" />
+```
+
+Everything a channel leaves out comes from the settings above it (the
+`default` channel). The same bot serves every group unless a channel sets
+its own `bot_token`; make it an admin in each group, then run
+`php artisan threadlive:setup`. Commands take `--channel=partners` for one
+channel.
+
 ## Commands
 
 | | |
@@ -197,6 +225,10 @@ and keeps your values.
 | `threadlive:assistant show` · `threadlive:assistant ask "…"` | print the assistant's prompt · ask it once |
 | `threadlive:report [--days=7] [--print]` | the report in General (weekly by the schedule), or printed |
 | `threadlive:maintain`, `threadlive:prune`, `threadlive:report` | scheduled by the package |
+
+With channels, `setup`, `status`, `test`, `maintain` and `prune` go through
+every channel; `--channel=name` for one. `report`, `faq` and `assistant`
+work on the default channel unless given `--channel`.
 
 ## License
 

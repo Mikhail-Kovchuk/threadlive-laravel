@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\URL;
 use Threadlive\Enums\Direction;
 use Threadlive\Models\Conversation;
 use Threadlive\Models\Message;
+use Threadlive\Support\Channels;
 
 /**
  * The replies a visitor has not read in the widget, sent to their e-mail
@@ -74,7 +75,7 @@ final class UnreadReplies extends Mailable
                 'url' => url(URL::temporarySignedRoute(
                     'threadlive.files.show',
                     now()->addDays(7),
-                    ['message' => $message->id, 'file' => (string) ($file['id'] ?? '')],
+                    ['message' => $message->id, 'file' => (string) ($file['id'] ?? ''), ...Channels::linkParams()],
                     absolute: false,
                 )),
             ];

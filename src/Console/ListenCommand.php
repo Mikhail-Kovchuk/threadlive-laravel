@@ -7,6 +7,7 @@ namespace Threadlive\Console;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\Sleep;
+use Threadlive\Support\Channels;
 use Threadlive\Telegram\TelegramClient;
 use Threadlive\Telegram\TelegramException;
 use Threadlive\Telegram\UpdateHandler;
@@ -21,6 +22,9 @@ use Throwable;
  * is refused. This command never removes a webhook on its own — run with
  * the token of a production bot, it would take the managers' replies away
  * from the live site — only with --drop-webhook.
+ *
+ * Every bot of the config's channels; each update goes to the channel of
+ * the group it came from.
  */
 final class ListenCommand extends Command
 {
@@ -35,6 +39,9 @@ final class ListenCommand extends Command
     /** Seconds Telegram holds a getUpdates open when there is nothing new. */
     private const LONG_POLL = 25;
 
+    /** The same with several bots, which take turns. */
+    private const LONG_POLL_SHARED = 2;
+
     private const ERROR_PAUSE = 5;
 
     /** With --once: how often to try reaching Telegram before giving up. */
@@ -42,52 +49,85 @@ final class ListenCommand extends Command
 
     public function handle(TelegramClient $telegram, UpdateHandler $handler, Cache $cache): int
     {
-        if (! $this->webhookOutOfTheWay($telegram)) {
+        // Each bot once, however many channels share it (config channels).
+        $bots = [];
+        foreach (Channels::bots() as $token => $channels) {
+            $bots[] = [
+                'telegram' => $telegram->withToken($token),
+                'channels' => $channels,
+                'offset' => in_array(Channels::DEFAULT, $channels, true) ? self::OFFSET_KEY : self::OFFSET_KEY.':'.$channels[0],
+            ];
+        }
+
+        if ($bots === []) {
+            $this->components->error('THREADLIVE_BOT_TOKEN is not set.');
+
             return self::FAILURE;
         }
 
-        $this->components->info('Listening for Telegram updates. Ctrl+C to stop.');
+        foreach ($bots as $bot) {
+            if (! $this->webhookOutOfTheWay($bot['telegram'])) {
+                return self::FAILURE;
+            }
+        }
+
+        $this->components->info('Listening for Telegram updates'.(count($bots) > 1 ? ' of '.count($bots).' bots' : '').'. Ctrl+C to stop.');
+
+        // One bot waits at Telegram for news; several take turns, briefly.
+        $wait = count($bots) > 1 ? self::LONG_POLL_SHARED : self::LONG_POLL;
 
         do {
-            $offset = $cache->get(self::OFFSET_KEY);
-
-            try {
-                $updates = $telegram->call('getUpdates', [
-                    'offset' => is_int($offset) ? $offset : null,
-                    'timeout' => $this->option('once') ? 0 : self::LONG_POLL,
-                    'allowed_updates' => ['message', 'edited_message', 'callback_query'],
-                ], timeout: self::LONG_POLL + 10);
-            } catch (TelegramException $e) {
-                $this->components->error($e->getMessage());
-                if ($this->option('once')) {
+            foreach ($bots as $bot) {
+                if (! $this->round($bot['telegram'], $bot['offset'], $wait, $handler, $cache) && $this->option('once')) {
                     return self::FAILURE;
                 }
-                Sleep::for(self::ERROR_PAUSE)->seconds();
-
-                continue;
-            }
-
-            foreach (is_array($updates) ? $updates : [] as $update) {
-                if (! is_array($update) || ! is_int($update['update_id'] ?? null)) {
-                    continue;
-                }
-
-                try {
-                    $handler->handle($update);
-                    $this->line('  '.now()->format('H:i:s').'  '.$this->describe($update));
-                } catch (Throwable $e) {
-                    // Like the webhook: report and move on, or one bad update
-                    // would come back forever and hold up the rest.
-                    report($e);
-                    $this->components->error('Update '.$update['update_id'].': '.$e->getMessage());
-                }
-
-                // Confirmed by asking from the next id on.
-                $cache->forever(self::OFFSET_KEY, $update['update_id'] + 1);
             }
         } while (! $this->option('once'));
 
         return self::SUCCESS;
+    }
+
+    /** One getUpdates of one bot, each update handed on; false when Telegram failed. */
+    private function round(TelegramClient $telegram, string $offsetKey, int $wait, UpdateHandler $handler, Cache $cache): bool
+    {
+        $offset = $cache->get($offsetKey);
+
+        try {
+            $updates = $telegram->call('getUpdates', [
+                'offset' => is_int($offset) ? $offset : null,
+                'timeout' => $this->option('once') ? 0 : $wait,
+                'allowed_updates' => ['message', 'edited_message', 'callback_query'],
+            ], timeout: $wait + 10);
+        } catch (TelegramException $e) {
+            $this->components->error($e->getMessage());
+            if (! $this->option('once')) {
+                Sleep::for(self::ERROR_PAUSE)->seconds();
+            }
+
+            return false;
+        }
+
+        foreach (is_array($updates) ? $updates : [] as $update) {
+            if (! is_array($update) || ! is_int($update['update_id'] ?? null)) {
+                continue;
+            }
+
+            try {
+                // The handler finds the channel by the update's group.
+                $handler->handle($update);
+                $this->line('  '.now()->format('H:i:s').'  '.$this->describe($update));
+            } catch (Throwable $e) {
+                // Like the webhook: report and move on, or one bad update
+                // would come back forever and hold up the rest.
+                report($e);
+                $this->components->error('Update '.$update['update_id'].': '.$e->getMessage());
+            }
+
+            // Confirmed by asking from the next id on.
+            $cache->forever($offsetKey, $update['update_id'] + 1);
+        }
+
+        return true;
     }
 
     private function webhookOutOfTheWay(TelegramClient $telegram): bool

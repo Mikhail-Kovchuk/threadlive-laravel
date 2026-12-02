@@ -37,7 +37,7 @@ final class Visitor
         $token = $request->header('X-Threadlive-Token');
         $tokenHash = is_string($token) && $token !== '' ? hash('sha256', $token) : null;
 
-        $guestConversation = $tokenHash === null ? null : Conversation::query()
+        $guestConversation = $tokenHash === null ? null : Conversation::here()
             ->where('visitor_token_hash', $tokenHash)
             ->whereNull('user_ref')
             ->first();
@@ -46,7 +46,7 @@ final class Visitor
             return new self(null, $tokenHash, $guestConversation);
         }
 
-        $conversation = Conversation::query()->where('user_ref', $user->id)->latest('id')->first();
+        $conversation = Conversation::here()->where('user_ref', $user->id)->latest('id')->first();
 
         // Only a guest conversation from just now: the token stays in the
         // browser, and on a shared computer the next person to sign in must

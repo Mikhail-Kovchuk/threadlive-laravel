@@ -104,7 +104,9 @@ it('finds every top-level setting of the package config, with its comment', func
 });
 
 it('keeps .env to what differs between environments, or is secret', function () {
-    $source = file_get_contents(__DIR__.'/../../config/threadlive.php');
+    // What the package reads; a commented-out example (a channel's group) is
+    // the app's to add.
+    $source = (string) preg_replace('~^\s*//.*$~m', '', (string) file_get_contents(__DIR__.'/../../config/threadlive.php'));
     preg_match_all("/env\\('([A-Z_]+)'/", $source, $m);
 
     expect($m[1])->toBe([

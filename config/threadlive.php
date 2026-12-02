@@ -333,4 +333,32 @@ return [
         'types' => ['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf'],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Channels
+    |--------------------------------------------------------------------------
+    */
+
+    // More websites on this one backend, each chat writing to a support
+    // group of its own. Everything above is the channel "default"; each
+    // channel here sets its own `chat_id` (a group of its own: an update
+    // finds its channel by its group) and whatever else differs — `host`
+    // and `guard` (its users), `commands`, `hours`, `topics`, `assistant`,
+    // `language`, `bot_token` (a bot of its own; else the same bot, made an
+    // admin in that group too)… — and takes the rest from above. Blocks
+    // merge key by key; lists replace. Not per channel: route_prefix,
+    // middleware, webhook_secret, queue. The widget names its channel:
+    // <Threadlive channel="partners" />. Each group keeps its own FAQ and
+    // ⚙️ Settings (storage/app/threadlive/channels/{name}/). Names: a-z,
+    // 0-9, - and _. Run threadlive:setup after adding one.
+    'channels' => [
+        // 'partners' => [
+        //     'chat_id' => env('THREADLIVE_PARTNERS_GROUP_ID'),
+        //     'host' => App\Threadlive\PartnersChatHost::class,
+        //     'guard' => 'partners',
+        //     'commands' => [App\Threadlive\Commands\PayoutCommand::class],
+        //     'assistant' => ['about' => 'We are … This chat is for our partners.'],
+        // ],
+    ],
+
 ];

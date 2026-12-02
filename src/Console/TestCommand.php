@@ -11,11 +11,19 @@ use Threadlive\Telegram\TelegramException;
 /** Proves the bot can do its job in the group: a topic opened, written in, closed. */
 final class TestCommand extends Command
 {
-    protected $signature = 'threadlive:test';
+    use PerChannel;
+
+    protected $signature = 'threadlive:test
+        {--channel= : One channel only (config threadlive.channels); without it every channel}';
 
     protected $description = 'Open a test topic in the support group, post in it and close it';
 
     public function handle(TelegramClient $telegram): int
+    {
+        return $this->perChannel(fn () => $this->test($telegram));
+    }
+
+    private function test(TelegramClient $telegram): int
     {
         $chatId = (string) config('threadlive.chat_id');
 

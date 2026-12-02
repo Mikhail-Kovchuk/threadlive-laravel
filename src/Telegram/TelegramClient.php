@@ -8,15 +8,31 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Response;
 
-/** The Bot API over Laravel's HTTP client, so Http::fake() covers every call. */
+/**
+ * The Bot API over Laravel's HTTP client, so Http::fake() covers every call.
+ * Without a token of its own it uses the running channel's bot
+ * (config threadlive.bot_token), read at each call: a listener or a queue
+ * worker serves several channels, and a channel may have a bot of its own.
+ */
 final class TelegramClient
 {
     private const API = 'https://api.telegram.org';
 
     public function __construct(
         private readonly HttpFactory $http,
-        private readonly string $token,
+        private readonly ?string $token = null,
     ) {}
+
+    /** The same API with another bot's token. */
+    public function withToken(string $token): self
+    {
+        return new self($this->http, $token);
+    }
+
+    private function token(): string
+    {
+        return $this->token ?? (string) config('threadlive.bot_token');
+    }
 
     /**
      * @param  array<string, mixed>  $params  null values are left out
@@ -26,7 +42,8 @@ final class TelegramClient
      */
     public function call(string $method, array $params = [], int $timeout = 20): mixed
     {
-        if ($this->token === '') {
+        $token = $this->token();
+        if ($token === '') {
             throw new TelegramException('THREADLIVE_BOT_TOKEN is not set.');
         }
 
@@ -34,7 +51,7 @@ final class TelegramClient
             ->acceptJson()
             ->asJson()
             ->timeout($timeout)
-            ->post(self::API."/bot{$this->token}/{$method}", array_filter($params, fn ($value) => $value !== null)));
+            ->post(self::API."/bot{$token}/{$method}", array_filter($params, fn ($value) => $value !== null)));
 
         $data = $response->json();
 
@@ -56,7 +73,8 @@ final class TelegramClient
      */
     public function upload(string $method, array $params, array $file): mixed
     {
-        if ($this->token === '') {
+        $token = $this->token();
+        if ($token === '') {
             throw new TelegramException('THREADLIVE_BOT_TOKEN is not set.');
         }
 
@@ -78,7 +96,7 @@ final class TelegramClient
             ->acceptJson()
             ->asMultipart()
             ->timeout(120)
-            ->post(self::API."/bot{$this->token}/{$method}", $parts));
+            ->post(self::API."/bot{$token}/{$method}", $parts));
 
         $data = $response->json();
 
@@ -105,7 +123,8 @@ final class TelegramClient
             throw new TelegramException('Telegram getFile: no file_path in the answer.');
         }
 
-        $response = $this->guard('download', fn () => $this->http->timeout(120)->get(self::API."/file/bot{$this->token}/{$path}"));
+        $token = $this->token();
+        $response = $this->guard('download', fn () => $this->http->timeout(120)->get(self::API."/file/bot{$token}/{$path}"));
 
         if (! $response->successful()) {
             throw new TelegramException("Telegram file download: HTTP {$response->status()}", $response->status());
@@ -130,7 +149,7 @@ final class TelegramClient
             return $send();
         } catch (ConnectionException $e) {
             throw new TelegramException(
-                "Telegram {$method}: connection failed (".str_replace($this->token, '***', $e->getMessage()).')',
+                "Telegram {$method}: connection failed (".($this->token() === '' ? $e->getMessage() : str_replace($this->token(), '***', $e->getMessage())).')',
                 connectionFailed: true,
             );
         }

@@ -7,6 +7,7 @@ namespace Threadlive\Console;
 use Illuminate\Console\Command;
 use Threadlive\Assistant\AssistantService;
 use Threadlive\Models\Conversation;
+use Threadlive\Support\Channels;
 use Throwable;
 
 /**
@@ -18,14 +19,33 @@ use Throwable;
  */
 final class AssistantCommand extends Command
 {
+    use PerChannel;
+
     protected $signature = 'threadlive:assistant
         {action : show or ask}
         {question? : what the visitor asks (for ask)}
-        {--conversation= : a conversation id to use}';
+        {--conversation= : a conversation id to use}
+        {--channel= : The channel (config threadlive.channels); without it that of the conversation, or the default one}';
 
     protected $description = 'Show the AI assistant\'s prompt, or ask it a question';
 
     public function handle(AssistantService $assistant): int
+    {
+        $id = $this->option('conversation');
+        $channel = $this->option('channel');
+
+        // A conversation's own channel: its prompt, its FAQ, its company.
+        if (is_string($id) && $id !== '' && (! is_string($channel) || $channel === '')) {
+            $own = Conversation::query()->whereKey((int) $id)->value('channel');
+            if (is_string($own) && Channels::exists($own)) {
+                return Channels::run($own, fn () => $this->assistant($assistant));
+            }
+        }
+
+        return $this->perChannel(fn () => $this->assistant($assistant), all: false);
+    }
+
+    private function assistant(AssistantService $assistant): int
     {
         $action = $this->argument('action');
         $question = $this->argument('question');

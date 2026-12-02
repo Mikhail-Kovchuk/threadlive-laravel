@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Threadlive\Enums\ConversationStatus;
 use Threadlive\Enums\Delivery;
 use Threadlive\Models\Conversation;
+use Threadlive\Support\Channels;
 use Threadlive\Support\WorkingHours;
 
 /**
@@ -37,7 +38,7 @@ final class Dashboard
     {
         $chatId = (string) config('threadlive.chat_id');
         $html = $this->html();
-        $messageId = $this->cache->get(self::CACHE_KEY);
+        $messageId = $this->cache->get(Channels::key(self::CACHE_KEY));
 
         if (is_int($messageId)) {
             try {
@@ -72,7 +73,7 @@ final class Dashboard
             report($e); // Unpinned still works; setup reports missing rights.
         }
 
-        $this->cache->forever(self::CACHE_KEY, $messageId);
+        $this->cache->forever(Channels::key(self::CACHE_KEY), $messageId);
     }
 
     public function html(): string
@@ -82,8 +83,8 @@ final class Dashboard
 
         // Counted in the database; only the names shown are loaded. The
         // assistant's conversations are not the managers' to answer yet.
-        $waitingCount = Conversation::query()->where('status', ConversationStatus::Waiting)->where('handler', Conversation::HUMAN)->count();
-        $waiting = Conversation::query()
+        $waitingCount = Conversation::here()->where('status', ConversationStatus::Waiting)->where('handler', Conversation::HUMAN)->count();
+        $waiting = Conversation::here()
             ->where('status', ConversationStatus::Waiting)
             ->where('handler', Conversation::HUMAN)
             ->orderBy('last_visitor_message_at')
@@ -98,7 +99,7 @@ final class Dashboard
             return $label.' · '.self::age(self::waitingSince($c), $now);
         })->implode(', ');
 
-        $withAssistant = Conversation::query()
+        $withAssistant = Conversation::here()
             ->where('status', '!=', ConversationStatus::Closed)
             ->where('handler', Conversation::AI)
             ->count();
@@ -108,7 +109,7 @@ final class Dashboard
         }
 
         /** @var array<string, int> $byAssignee */
-        $byAssignee = Conversation::query()
+        $byAssignee = Conversation::here()
             ->where('status', ConversationStatus::Answered)
             ->where('handler', Conversation::HUMAN)
             ->groupBy('assignee_name')
@@ -122,7 +123,7 @@ final class Dashboard
         $inProgress = collect($byAssignee)->map(fn (int $count, string $name) => e($name).' — '.$count)->implode(', ');
 
         // Dates are stored in the application's time zone; the day starts in support's.
-        $closedToday = Conversation::query()
+        $closedToday = Conversation::here()
             ->where('status', ConversationStatus::Closed)
             ->where('closed_at', '>=', $now->copy()->startOfDay()->setTimezone((string) config('app.timezone', 'UTC')))
             ->count();
@@ -144,7 +145,7 @@ final class Dashboard
      */
     private function notDelivered(): ?string
     {
-        $failed = Conversation::query()
+        $failed = Conversation::here()
             ->whereHas('messages', fn ($q) => $q->where('delivery', Delivery::Failed))
             ->withCount(['messages as failed_count' => fn ($q) => $q->where('delivery', Delivery::Failed)])
             ->orderBy('id')

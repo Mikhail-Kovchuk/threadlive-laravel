@@ -31,9 +31,9 @@ final class Report
         $tz = WorkingHours::fromConfig()->tz;
         $lines = ['📊 <b>Report</b> · '.e(self::period(Carbon::instance($from)->tz($tz), Carbon::instance($to)->tz($tz)))];
 
-        $new = fn () => Conversation::query()->where('created_at', '>=', $from)->where('created_at', '<=', $to);
+        $new = fn () => Conversation::here()->where('created_at', '>=', $from)->where('created_at', '<=', $to);
         $started = $new()->count();
-        $closed = Conversation::query()->where('closed_at', '>=', $from)->where('closed_at', '<=', $to)->count();
+        $closed = Conversation::here()->where('closed_at', '>=', $from)->where('closed_at', '<=', $to)->count();
 
         $lines[] = '';
         $lines[] = "💬 Conversations: {$started} new · {$closed} closed";
@@ -79,7 +79,7 @@ final class Report
      */
     private function firstReplyWaits(CarbonInterface $from, CarbonInterface $to): array
     {
-        $conversations = Conversation::query()
+        $conversations = Conversation::here()
             ->where('created_at', '>=', $from)->where('created_at', '<=', $to)
             ->get(['id', 'created_at', 'handed_off_at'])
             ->keyBy('id');
@@ -124,6 +124,7 @@ final class Report
             ->where('created_at', '>=', $from)->where('created_at', '<=', $to)
             ->where('direction', Direction::Agent)
             ->where('by_assistant', false)
+            ->whereIn('conversation_id', Conversation::here()->select('id'))
             ->whereNotNull('agent_name')
             ->selectRaw('agent_name, count(distinct conversation_id) as conversations')
             ->groupBy('agent_name')
@@ -139,7 +140,7 @@ final class Report
      */
     private function ratings(CarbonInterface $from, CarbonInterface $to): array
     {
-        $rated = fn () => Conversation::query()->where('rated_at', '>=', $from)->where('rated_at', '<=', $to);
+        $rated = fn () => Conversation::here()->where('rated_at', '>=', $from)->where('rated_at', '<=', $to);
         $good = $rated()->where('rating', Conversation::GOOD)->count();
         $bad = $rated()->where('rating', Conversation::BAD)->count();
 

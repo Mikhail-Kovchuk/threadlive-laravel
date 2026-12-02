@@ -60,7 +60,7 @@ it('gives the new id when the group became a supergroup', function () {
     ]]);
 
     $this->artisan('threadlive:setup')
-        ->expectsOutputToContain('Set THREADLIVE_GROUP_ID=-1009876543210')
+        ->expectsOutputToContain('Set THREADLIVE_GROUP_ID to -1009876543210')
         ->assertFailed();
 });
 

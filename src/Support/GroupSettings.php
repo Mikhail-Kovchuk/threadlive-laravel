@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\File;
 /**
  * What the group's admins set from Telegram (/settings): the company text,
  * the support hours, the assistant on or off (and when it answers), and the
- * managers called by name. Kept in storage/app/threadlive/settings.json,
- * like the FAQ; each one overrides its config value (assistant.about,
+ * managers called by name. Kept in storage/app/threadlive/settings.json
+ * (another channel's in channels/{name}/), like the FAQ; each one overrides its config value (assistant.about,
  * hours, assistant.enabled / assistant.first, mention) until reset. The
  * config stays the developer's default.
  */
@@ -29,18 +29,18 @@ final class GroupSettings
     public const MAX_ABOUT = 3000;
 
     /**
-     * Read again whenever the file changes: a queue worker or the listener
-     * lives for hours, and an admin may change a setting meanwhile.
+     * Per file (each channel's group has its own), read again whenever the
+     * file changes: a queue worker or the listener lives for hours, and an
+     * admin may change a setting meanwhile.
      *
-     * @var array<string, mixed>|null
+     * @var array<string, array{data: array<string, mixed>, at: int|false}>
      */
-    private static ?array $loaded = null;
+    private static array $loaded = [];
 
-    private static int|false $loadedAt = false;
-
+    /** The running channel's file. */
     public static function path(): string
     {
-        return storage_path('app/threadlive/settings.json');
+        return Channels::storagePath('settings.json');
     }
 
     public static function get(string $key): mixed
@@ -131,8 +131,7 @@ final class GroupSettings
     /** For tests, and after a write from another process. */
     public static function flush(): void
     {
-        self::$loaded = null;
-        self::$loadedAt = false;
+        self::$loaded = [];
     }
 
     /**
@@ -144,14 +143,15 @@ final class GroupSettings
         clearstatcache(true, $path);
         $modified = is_file($path) ? filemtime($path) : false;
 
-        if (self::$loaded !== null && $modified === self::$loadedAt) {
-            return self::$loaded;
+        if (isset(self::$loaded[$path]) && $modified === self::$loaded[$path]['at']) {
+            return self::$loaded[$path]['data'];
         }
 
         $data = $modified !== false ? json_decode((string) file_get_contents($path), true) : null;
-        self::$loadedAt = $modified;
+        $data = is_array($data) ? $data : [];
+        self::$loaded[$path] = ['data' => $data, 'at' => $modified];
 
-        return self::$loaded = is_array($data) ? $data : [];
+        return $data;
     }
 
     /**
@@ -164,8 +164,7 @@ final class GroupSettings
         $temporary = $path.'.'.bin2hex(random_bytes(4)).'.tmp';
         File::put($temporary, (string) json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         File::move($temporary, $path);
-        self::$loaded = $all;
         clearstatcache(true, $path);
-        self::$loadedAt = filemtime($path);
+        self::$loaded[$path] = ['data' => $all, 'at' => filemtime($path)];
     }
 }

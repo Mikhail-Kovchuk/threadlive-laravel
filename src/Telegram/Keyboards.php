@@ -7,6 +7,7 @@ namespace Threadlive\Telegram;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use InvalidArgumentException;
 use Threadlive\Assistant\AssistantService;
+use Threadlive\Support\Channels;
 use Threadlive\Translation\TranslationService;
 
 /**
@@ -145,7 +146,7 @@ final class Keyboards
     {
         $markup = $this->topic();
 
-        if ($markup === null || ! $this->cache->add(self::TOPIC_KEY.$thread, true, now()->addDays(90))) {
+        if ($markup === null || ! $this->cache->add(Channels::key(self::TOPIC_KEY.$thread), true, now()->addDays(90))) {
             return null;
         }
 
@@ -155,7 +156,7 @@ final class Keyboards
     /** Given again to that topic on its next post (the post failed). */
     public function forget(int $thread): void
     {
-        $this->cache->forget(self::TOPIC_KEY.$thread);
+        $this->cache->forget(Channels::key(self::TOPIC_KEY.$thread));
     }
 
     /**

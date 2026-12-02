@@ -159,7 +159,7 @@ final class Attachments
             'url' => URL::temporarySignedRoute(
                 'threadlive.files.show',
                 now()->addDays(self::LINK_DAYS),
-                ['message' => $message->id, 'file' => (string) ($file['id'] ?? '')],
+                ['message' => $message->id, 'file' => (string) ($file['id'] ?? ''), ...Channels::linkParams()],
                 absolute: false,
             ),
         ];

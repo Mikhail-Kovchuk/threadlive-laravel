@@ -29,10 +29,15 @@ use Throwable;
  *     with sound, once per wait, after `waiting_alert_minutes`;
  *   - e-mails replies not read in the widget after `email_unread_after_minutes`;
  *   - refreshes the dashboard.
+ *
+ * In each channel, its own group.
  */
 final class MaintainCommand extends Command
 {
-    protected $signature = 'threadlive:maintain';
+    use PerChannel;
+
+    protected $signature = 'threadlive:maintain
+        {--channel= : One channel only (config threadlive.channels); without it every channel}';
 
     protected $description = 'Close idle conversations, delete old topics, alert about waiting visitors, refresh the dashboard';
 
@@ -43,6 +48,11 @@ final class MaintainCommand extends Command
     private const EMAILS_PER_RUN = 50;
 
     public function handle(TelegramClient $telegram, Dashboard $dashboard): int
+    {
+        return $this->perChannel(fn () => $this->maintain($telegram, $dashboard));
+    }
+
+    private function maintain(TelegramClient $telegram, Dashboard $dashboard): int
     {
         if (! config('threadlive.enabled') || (string) config('threadlive.bot_token') === '' || (string) config('threadlive.chat_id') === '') {
             $this->components->info('Threadlive is off or not configured; nothing to do.');
@@ -69,7 +79,7 @@ final class MaintainCommand extends Command
         }
 
         $closed = 0;
-        Conversation::query()
+        Conversation::here()
             ->where('status', '!=', ConversationStatus::Closed)
             ->where('last_activity_at', '<', now()->subHours($hours))
             ->each(function (Conversation $conversation) use (&$closed) {
@@ -87,7 +97,7 @@ final class MaintainCommand extends Command
         }
 
         $deleted = 0;
-        Conversation::query()
+        Conversation::here()
             // Closed as a conversation too: a visitor who just came back is
             // having their topic reopened, not deleted.
             ->where('status', ConversationStatus::Closed)
@@ -124,7 +134,7 @@ final class MaintainCommand extends Command
 
         $sent = 0;
         $since = now()->subMinutes($minutes);
-        $waiting = Conversation::query()
+        $waiting = Conversation::here()
             ->where('status', ConversationStatus::Waiting)
             // The assistant's are not waiting for the managers; a handoff
             // starts the wait.
@@ -180,7 +190,7 @@ final class MaintainCommand extends Command
             return 0;
         }
 
-        $due = Conversation::query()
+        $due = Conversation::here()
             ->whereNotNull('email')
             ->where('email', '!=', '')
             ->whereNull('unread_email_sent_at')

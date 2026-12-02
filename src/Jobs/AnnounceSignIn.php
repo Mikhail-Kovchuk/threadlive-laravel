@@ -28,6 +28,7 @@ use Threadlive\Telegram\Topics;
 final class AnnounceSignIn implements ShouldQueue
 {
     use Dispatchable;
+    use InChannel;
     use InteractsWithQueue;
     use Queueable;
 
@@ -61,6 +62,7 @@ final class AnnounceSignIn implements ShouldQueue
     public function middleware(): array
     {
         return [
+            $this->inChannel(),
             (new WithoutOverlapping('threadlive:'.$this->conversationId))->releaseAfter(5)->expireAfter(180),
             new RateLimited('threadlive-telegram'),
         ];

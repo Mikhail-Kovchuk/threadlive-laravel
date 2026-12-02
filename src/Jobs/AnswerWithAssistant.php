@@ -31,6 +31,7 @@ use Throwable;
 final class AnswerWithAssistant implements ShouldQueue
 {
     use Dispatchable;
+    use InChannel;
     use InteractsWithQueue;
     use Queueable;
 
@@ -56,7 +57,7 @@ final class AnswerWithAssistant implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [(new WithoutOverlapping('threadlive:assistant:'.$this->conversationId))->releaseAfter(3)->expireAfter(120)];
+        return [$this->inChannel(), (new WithoutOverlapping('threadlive:assistant:'.$this->conversationId))->releaseAfter(3)->expireAfter(120)];
     }
 
     public static function typingKey(int $conversationId): string

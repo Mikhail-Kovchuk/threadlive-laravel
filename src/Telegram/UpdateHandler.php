@@ -18,6 +18,7 @@ use Threadlive\Jobs\TranslateFaq;
 use Threadlive\Models\Conversation;
 use Threadlive\Models\Message;
 use Threadlive\Support\Attachments;
+use Threadlive\Support\Channels;
 use Threadlive\Support\ConversationActions;
 use Threadlive\Support\Faq;
 use Threadlive\Support\GroupSettings;
@@ -84,9 +85,26 @@ final class UpdateHandler
      */
     public function handle(array $update): void
     {
+        // In the channel whose group it came from: its settings, its bot,
+        // its conversations. A chat of no channel: nothing (fromOurGroup).
+        $chat = $update['callback_query']['message']['chat']['id']
+            ?? $update['message']['chat']['id']
+            ?? $update['edited_message']['chat']['id']
+            ?? null;
+        $channel = is_int($chat) || is_string($chat) ? Channels::forChat($chat) : null;
+
+        Channels::run($channel ?? Channels::current(), fn () => $this->handleInChannel($update));
+    }
+
+    /**
+     * @param  array<mixed>  $update
+     */
+    private function handleInChannel(array $update): void
+    {
         // Telegram sends an update again when the answer to it was slow (a
-        // file download, a translation): handled once.
-        if (is_int($update['update_id'] ?? null) && ! $this->cache->add('threadlive:update:'.$update['update_id'], true, now()->addDay())) {
+        // file download, a translation): handled once. Update ids are per
+        // bot, and a channel may have its own.
+        if (is_int($update['update_id'] ?? null) && ! $this->cache->add(Channels::key('threadlive:update:'.$update['update_id']), true, now()->addDay())) {
             return;
         }
 
@@ -147,7 +165,7 @@ final class UpdateHandler
 
         $thread = $message['message_thread_id'] ?? null;
         $inTopic = is_int($thread) && ($message['is_topic_message'] ?? false) === true;
-        $conversation = $inTopic ? Conversation::query()->where('telegram_thread_id', $thread)->first() : null;
+        $conversation = $inTopic ? Conversation::here()->where('telegram_thread_id', $thread)->first() : null;
 
         // /menu, /close, /translate, /ai act on a conversation: in General
         // (or a topic of no conversation) they would do nothing, silently.
@@ -524,7 +542,7 @@ final class UpdateHandler
             return;
         }
 
-        $conversation = Conversation::query()->find((int) $m[2]);
+        $conversation = Conversation::here()->find((int) $m[2]);
         if ($conversation === null) {
             $this->answer($id, 'This conversation no longer exists.');
 
@@ -830,7 +848,7 @@ final class UpdateHandler
 
         if ($prompt !== null && is_int($from['id'] ?? null)) {
             $waiting = ['setting' => $setting, 'prompt' => $prompt];
-            $this->cache->put(self::SETTING_PROMPT_KEY.$prompt, $waiting, self::PROMPT_TTL);
+            $this->cache->put(Channels::key(self::SETTING_PROMPT_KEY.$prompt), $waiting, self::PROMPT_TTL);
             $this->cache->put(self::settingWaitKey($from['id'], $place), $waiting, now()->addMinutes(self::SETTING_WAIT_MINUTES));
         }
     }
@@ -851,7 +869,7 @@ final class UpdateHandler
         }
 
         $repliedTo = $message['reply_to_message']['message_id'] ?? null;
-        $waiting = is_int($repliedTo) ? $this->cache->get(self::SETTING_PROMPT_KEY.$repliedTo) : null;
+        $waiting = is_int($repliedTo) ? $this->cache->get(Channels::key(self::SETTING_PROMPT_KEY.$repliedTo)) : null;
 
         $from = $message['from']['id'] ?? null;
         if (! is_array($waiting) && is_int($from)) {
@@ -871,7 +889,7 @@ final class UpdateHandler
      */
     private function settingDone(int $prompt, array $message): void
     {
-        $this->cache->forget(self::SETTING_PROMPT_KEY.$prompt);
+        $this->cache->forget(Channels::key(self::SETTING_PROMPT_KEY.$prompt));
 
         if (is_int($message['from']['id'] ?? null)) {
             $this->cache->forget(self::settingWaitKey($message['from']['id'], self::placeOf($message)));
@@ -883,7 +901,7 @@ final class UpdateHandler
      */
     private static function settingWaitKey(int $userId, array $place): string
     {
-        return self::SETTING_WAIT_KEY.$userId.':'.($place['message_thread_id'] ?? 0);
+        return Channels::key(self::SETTING_WAIT_KEY.$userId.':'.($place['message_thread_id'] ?? 0));
     }
 
     /**
@@ -1118,7 +1136,7 @@ final class UpdateHandler
             return false;
         }
 
-        $cached = $this->cache->get(self::ADMIN_KEY.$id);
+        $cached = $this->cache->get(Channels::key(self::ADMIN_KEY.$id));
         if (is_bool($cached)) {
             return $cached;
         }
@@ -1132,7 +1150,7 @@ final class UpdateHandler
         }
 
         $admin = is_array($member) && in_array($member['status'] ?? null, ['creator', 'administrator'], true);
-        $this->cache->put(self::ADMIN_KEY.$id, $admin, now()->addMinutes(5));
+        $this->cache->put(Channels::key(self::ADMIN_KEY.$id), $admin, now()->addMinutes(5));
 
         return $admin;
     }
@@ -1154,13 +1172,13 @@ final class UpdateHandler
     /** "ThisBot" in "/x@ThisBot": this bot's username, asked of Telegram once. */
     private function isOurBot(string $username): bool
     {
-        $ours = $this->cache->get(self::USERNAME_KEY);
+        $ours = $this->cache->get(Channels::key(self::USERNAME_KEY));
 
         if (! is_string($ours)) {
             try {
                 $me = $this->telegram->call('getMe');
                 $ours = is_array($me) && is_string($me['username'] ?? null) ? $me['username'] : '';
-                $this->cache->put(self::USERNAME_KEY, $ours, now()->addDay());
+                $this->cache->put(Channels::key(self::USERNAME_KEY), $ours, now()->addDay());
             } catch (TelegramException $e) {
                 report($e);
 
@@ -1319,10 +1337,10 @@ final class UpdateHandler
     private function managerCommand(array $message, string $text): bool
     {
         $repliedTo = $message['reply_to_message']['message_id'] ?? null;
-        $waiting = is_int($repliedTo) ? $this->cache->get(self::PROMPT_KEY.$repliedTo) : null;
+        $waiting = is_int($repliedTo) ? $this->cache->get(Channels::key(self::PROMPT_KEY.$repliedTo)) : null;
 
         if (is_string($waiting)) {
-            $this->cache->forget(self::PROMPT_KEY.$repliedTo);
+            $this->cache->forget(Channels::key(self::PROMPT_KEY.$repliedTo));
             $command = $this->commands->all()[$waiting] ?? null;
             if ($command !== null) {
                 $this->answerCommand($message, $command, $text);
@@ -1384,7 +1402,7 @@ final class UpdateHandler
         ]);
 
         if ($prompt !== null) {
-            $this->cache->put(self::PROMPT_KEY.$prompt, $name, self::PROMPT_TTL);
+            $this->cache->put(Channels::key(self::PROMPT_KEY.$prompt), $name, self::PROMPT_TTL);
         }
     }
 

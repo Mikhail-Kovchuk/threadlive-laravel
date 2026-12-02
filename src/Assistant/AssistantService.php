@@ -14,6 +14,7 @@ use Threadlive\Enums\Direction;
 use Threadlive\Gemini\GeminiClient;
 use Threadlive\Models\Conversation;
 use Threadlive\Models\Message;
+use Threadlive\Support\Channels;
 use Threadlive\Support\ChatLanguage;
 use Threadlive\Support\Faq;
 use Threadlive\Support\GroupSettings;
@@ -111,7 +112,7 @@ final class AssistantService
             return true;
         }
 
-        $key = 'threadlive:assistant:answers:'.now()->format('Y-m-d');
+        $key = Channels::key('threadlive:assistant:answers:'.now()->format('Y-m-d'));
         Cache::add($key, 0, now()->addDays(2));
 
         return Cache::increment($key) <= $limit;

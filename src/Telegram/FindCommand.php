@@ -44,7 +44,7 @@ final class FindCommand implements ManagerCommand
         $query = trim($argument);
 
         if (preg_match('/^#?(\d+)$/', $query, $m) === 1) {
-            $conversation = Conversation::query()->find((int) $m[1]);
+            $conversation = Conversation::here()->find((int) $m[1]);
 
             return $conversation === null ? null : $this->reply("Conversation #{$conversation->id}", [$conversation], '');
         }
@@ -58,7 +58,7 @@ final class FindCommand implements ManagerCommand
             ->whereIn('direction', [Direction::Visitor, Direction::Agent, Direction::Note])
             ->where('body', 'like', $like);
 
-        $found = Conversation::query()
+        $found = Conversation::here()
             ->where(function (Builder $q) use ($like, $query, $matchingMessage) {
                 $q->where('email', 'like', $like)
                     ->orWhere('name', 'like', $like)

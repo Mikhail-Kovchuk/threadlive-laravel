@@ -16,13 +16,21 @@ use Threadlive\Translation\TranslationService;
  */
 final class FaqCommand extends Command
 {
+    use PerChannel;
+
     protected $signature = 'threadlive:faq
         {action : import or export}
-        {file? : the faq.json to import, or where to export (default: print it)}';
+        {file? : the faq.json to import, or where to export (default: print it)}
+        {--channel= : The channel (config threadlive.channels); without it the default one}';
 
     protected $description = 'Load the widget\'s quick answers from a faq.json, or write out the current one';
 
     public function handle(TranslationService $translation): int
+    {
+        return $this->perChannel(fn () => $this->faq($translation), all: false);
+    }
+
+    private function faq(TranslationService $translation): int
     {
         $action = $this->argument('action');
         $file = $this->argument('file');

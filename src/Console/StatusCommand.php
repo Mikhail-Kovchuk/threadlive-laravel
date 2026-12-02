@@ -16,11 +16,19 @@ use Threadlive\Telegram\TelegramException;
 /** The webhook as Telegram sees it, and the conversations as we do. */
 final class StatusCommand extends Command
 {
-    protected $signature = 'threadlive:status';
+    use PerChannel;
+
+    protected $signature = 'threadlive:status
+        {--channel= : One channel only (config threadlive.channels); without it every channel}';
 
     protected $description = 'Show the Telegram webhook state and conversation counts';
 
     public function handle(TelegramClient $telegram): int
+    {
+        return $this->perChannel(fn () => $this->status($telegram));
+    }
+
+    private function status(TelegramClient $telegram): int
     {
         $this->components->twoColumnDetail('Enabled', config('threadlive.enabled') ? 'yes' : '<fg=yellow>no</>');
 
@@ -43,10 +51,10 @@ final class StatusCommand extends Command
         }
 
         foreach (ConversationStatus::cases() as $status) {
-            $this->components->twoColumnDetail(ucfirst($status->value), (string) Conversation::query()->where('status', $status)->count());
+            $this->components->twoColumnDetail(ucfirst($status->value), (string) Conversation::here()->where('status', $status)->count());
         }
 
-        $failed = Message::query()->where('delivery', Delivery::Failed)->count();
+        $failed = Message::query()->where('delivery', Delivery::Failed)->whereIn('conversation_id', Conversation::here()->select('id'))->count();
         $this->components->twoColumnDetail(
             'Not delivered to Telegram',
             $failed === 0 ? '0' : "<fg=red>{$failed}</> — php artisan threadlive:retry-failed",

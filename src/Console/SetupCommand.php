@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
 use Threadlive\Assistant\AssistantService;
+use Threadlive\Support\Channels;
 use Threadlive\Telegram\Commands;
 use Threadlive\Telegram\Dashboard;
 use Threadlive\Telegram\Keyboards;
@@ -23,11 +24,17 @@ use Threadlive\Translation\TranslationService;
  *
  * --local skips the webhook (no public HTTPS address on a development
  * machine): updates then come in through threadlive:listen.
+ *
+ * Each channel's group in turn; every bot gets the same webhook address,
+ * and an update finds its channel by the group it came from.
  */
 final class SetupCommand extends Command
 {
+    use PerChannel;
+
     protected $signature = 'threadlive:setup
-        {--local : Check the bot and the group but set no webhook; receive updates with threadlive:listen}';
+        {--local : Check the bot and the group but set no webhook; receive updates with threadlive:listen}
+        {--channel= : One channel only (config threadlive.channels); without it every channel}';
 
     protected $description = 'Check the Telegram bot and group, set the webhook, post the dashboard';
 
@@ -45,6 +52,27 @@ final class SetupCommand extends Command
     {
         $this->translation = $translation;
 
+        // An update finds its channel by its group: one group, one channel.
+        $groups = [];
+        foreach (Channels::names() as $name) {
+            $chatId = (string) (Channels::configFor($name)['chat_id'] ?? '');
+            if ($chatId !== '' && isset($groups[$chatId])) {
+                $this->components->error("Channels {$groups[$chatId]} and {$name} have the same group ({$chatId}). Each channel needs a group of its own.");
+
+                return self::FAILURE;
+            }
+            $groups[$chatId] = $name;
+        }
+
+        return $this->perChannel(function () use ($telegram, $dashboard, $commands) {
+            $this->ok = true;
+
+            return $this->setUp($telegram, $dashboard, $commands);
+        });
+    }
+
+    private function setUp(TelegramClient $telegram, Dashboard $dashboard, Commands $commands): int
+    {
         $bot = $this->bot($telegram);
         if ($bot === null) {
             return self::FAILURE;
@@ -52,7 +80,7 @@ final class SetupCommand extends Command
 
         $chatId = (string) config('threadlive.chat_id');
         if ($chatId === '') {
-            $this->problem('Group', 'THREADLIVE_GROUP_ID is empty. Add the bot to your group; the group id starts with -100.');
+            $this->problem('Group', $this->named('THREADLIVE_GROUP_ID', 'chat_id').' is empty. Add the bot to your group; the group id starts with -100.');
 
             return self::FAILURE;
         }
@@ -131,7 +159,7 @@ final class SetupCommand extends Command
     {
         $keyboards = app(Keyboards::class);
         $markup = $keyboards->general();
-        $previous = Cache::get(Keyboards::GENERAL_KEY);
+        $previous = Cache::get(Channels::key(Keyboards::GENERAL_KEY));
 
         if (($unknown = $keyboards->unknown()) !== []) {
             $this->components->warn('threadlive.keyboard lists commands there are none of, left out: '.implode(', ', $unknown)
@@ -170,13 +198,13 @@ final class SetupCommand extends Command
         }
 
         if ($markup === null) {
-            Cache::forget(Keyboards::GENERAL_KEY);
+            Cache::forget(Channels::key(Keyboards::GENERAL_KEY));
             $this->pass('Buttons', 'off');
 
             return;
         }
 
-        Cache::forever(Keyboards::GENERAL_KEY, $id);
+        Cache::forever(Channels::key(Keyboards::GENERAL_KEY), $id);
         $this->pass('Buttons', $buttons.' in General; /menu /close… in each new topic');
     }
 
@@ -184,7 +212,7 @@ final class SetupCommand extends Command
     private function bot(TelegramClient $telegram): ?array
     {
         if ((string) config('threadlive.bot_token') === '') {
-            $this->problem('Bot', 'THREADLIVE_BOT_TOKEN is empty. Create a bot with @BotFather — a new one, not a bot this app already uses.');
+            $this->problem('Bot', $this->named('THREADLIVE_BOT_TOKEN', 'bot_token').' is empty. Create a bot with @BotFather — a new one, not a bot this app already uses.');
 
             return null;
         }
@@ -192,7 +220,7 @@ final class SetupCommand extends Command
         try {
             $me = $telegram->call('getMe');
         } catch (TelegramException $e) {
-            $this->problem('Bot', 'Telegram does not accept THREADLIVE_BOT_TOKEN ('.$e->getMessage().').');
+            $this->problem('Bot', 'Telegram does not accept '.$this->named('THREADLIVE_BOT_TOKEN', 'bot_token').' ('.$e->getMessage().').');
 
             return null;
         }
@@ -211,7 +239,7 @@ final class SetupCommand extends Command
         } catch (TelegramException $e) {
             if ($e->migrateToChatId !== null) {
                 // Turning Topics on makes a group a supergroup, with a new id.
-                $this->problem('Group', "The group became a supergroup with a new id. Set THREADLIVE_GROUP_ID={$e->migrateToChatId}.");
+                $this->problem('Group', 'The group became a supergroup with a new id. Set '.$this->named('THREADLIVE_GROUP_ID', 'chat_id')." to {$e->migrateToChatId}.");
             } else {
                 $this->problem('Group', "The bot cannot see group {$chatId}: is the id right, and is the bot in the group? ({$e->getMessage()})");
             }
@@ -345,6 +373,14 @@ final class SetupCommand extends Command
         }
 
         return $url;
+    }
+
+    /** Where a setting comes from: the default channel's .env, or another channel's config. */
+    private function named(string $env, string $key): string
+    {
+        $channel = Channels::current();
+
+        return $channel === Channels::DEFAULT ? $env : "threadlive.channels.{$channel}.{$key}";
     }
 
     private function pass(string $what, string $detail): void

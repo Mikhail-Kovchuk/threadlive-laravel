@@ -5,6 +5,7 @@ use Threadlive\Http\Controllers\FileController;
 use Threadlive\Http\Controllers\TelegramWebhookController;
 use Threadlive\Http\Controllers\VisitorController;
 use Threadlive\Http\Middleware\EnsureEnabled;
+use Threadlive\Http\Middleware\SelectChannel;
 
 /*
  * The widget's routes. Prefix and middleware come from config/threadlive.php.
@@ -15,8 +16,10 @@ $prefix = config('threadlive.route_prefix', 'threadlive');
 $prefix = is_string($prefix) ? $prefix : 'threadlive';
 $middleware = config('threadlive.middleware', ['api']);
 
+// SelectChannel first among the package's: the rest (enabled, the guard,
+// the ChatHost) are the channel's.
 Route::prefix($prefix)
-    ->middleware(is_array($middleware) ? $middleware : ['api'])
+    ->middleware([...(is_array($middleware) ? $middleware : ['api']), SelectChannel::class])
     ->name('threadlive.')
     ->group(function () {
         Route::get('bootstrap', [VisitorController::class, 'bootstrap'])
